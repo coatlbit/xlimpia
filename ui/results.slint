@@ -1,0 +1,123 @@
+import { Button, ScrollView } from "std-widgets.slint";
+
+export struct ResultRow {
+    path: string, identity: string, trashable: bool, openable: bool,
+    label: string,
+    value: string,
+    secondary: string,
+    heading: bool,
+    folder: bool,
+    fraction: float,
+    measured-size: float,
+    tone: int,
+}
+
+component Cell inherits Text {
+    font-size: 14px;
+    color: #163735;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component Actions inherits Rectangle {
+    in property <bool> enabled;
+    in property <ResultRow> entry;
+    in property <bool> above;
+    callback action(string,ResultRow);
+    width: 40px;
+    height: 30px;
+    Button { text: "•••"; enabled: root.enabled; accessible-label: "Actions for " + root.entry.label;
+    clicked => { menu.show(); } }
+    menu := PopupWindow {
+        x: root.width - self.width;
+        y: root.above ? -self.height - 3px : root.height + 3px;
+        width: 192px; height: 140px;
+        close-policy: close-on-click-outside;
+        Rectangle {
+            background: white; border-radius: 9px; border-color: #c9dcd5; border-width: 1px;
+            VerticalLayout {
+                padding: 7px; spacing: 4px;
+                Button { text: root.entry.folder ? "Open folder" : "Open file"; enabled: root.entry.openable;
+                    clicked => { menu.close(); root.action("open",root.entry); } }
+                Button { text: "Show in Finder"; clicked => { menu.close(); root.action("reveal",root.entry); } }
+                Button { text: "Move to Trash…"; enabled: root.entry.trashable;
+                    clicked => { menu.close(); root.action("ask",root.entry); } }
+
+            }
+        }
+    }
+}
+
+export component Results inherits ScrollView {
+    in property <[ResultRow]> rows;
+    in property <bool> disk;
+    in property <bool> active;
+    callback action(string,ResultRow);
+    changed rows => { root.content-y = 0px; }
+    in property <bool> compact;
+    in property <bool> bars;
+    horizontal-scrollbar-policy: always-off;
+    vertical-stretch: 1;
+    VerticalLayout {
+        padding-right: 14px;
+        alignment: start;
+        for row in root.rows : Rectangle {
+            height: root.disk && !row.heading ? (root.compact ? 34px : 40px) : root.compact ? 28px : 34px;
+            Rectangle { y: parent.height - 1px; height: 1px; background: row.heading ? #c9dcd5 : #e2ebe7; }
+            HorizontalLayout {
+                height: 100%;
+                cross-axis-alignment: center;
+                spacing: 14px;
+                if root.disk && !row.heading : Rectangle {
+                    horizontal-stretch: 1;
+                    background: hit.has-hover ? #e8f2ee : transparent;
+                    border-radius: 5px;
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        spacing: 12px;
+                        Image { source: row.folder ? @image-url("folder.svg") : @image-url("file.svg"); width: 18px; height: 18px; }
+                        Cell { text: row.label; font-size: 15px; horizontal-stretch: 1; }
+                    }
+                    hit := TouchArea { enabled: root.active && row.path != ""; mouse-cursor: pointer;
+                        clicked => { root.action(row.folder && row.openable ? "open" : "reveal",row); } }
+                }
+                if !root.disk || row.heading : Cell {
+                    text: row.label;
+                    horizontal-stretch: 1;
+                    color: row.heading ? #486861 : #163735;
+                    font-size: row.heading ? 13px : 15px;
+                    font-weight: row.heading ? 700 : 450;
+                }
+                if row.folder && root.bars && row.fraction >= 0 : Rectangle {
+                    width: 164px; height: 6px; border-radius: 3px; background: #dfeae6;
+                    Rectangle { x: 0px; width: parent.width * row.fraction; border-radius: 3px; background: #18836c; }
+                }
+                if row.secondary != "" : Cell {
+                    text: row.secondary;
+                    horizontal-alignment: right;
+                    width: 90px;
+                    color: #486861;
+                    font-weight: row.heading ? 700 : 450;
+                    font-size: row.heading ? 13px : 14px;
+                }
+                if row.tone != 0 : Rectangle {
+                    width: 7px; height: 7px; border-radius: 4px;
+                    background: row.tone == 1 ? #168363 : row.tone == 2 ? #d58521 : #b73638;
+                }
+                Cell {
+                    text: row.value;
+                    horizontal-alignment: right;
+                    horizontal-stretch: 0;
+                    min-width: root.disk || row.secondary != "" ? 100px : 0px;
+                    color: row.heading ? #486861 : row.tone == 1 ? #10664f : row.tone == 2 ? #93530d : row.tone == 3 ? #ad3033 : #163735;
+                    font-weight: row.heading ? 700 : 550;
+                    font-size: row.heading ? 13px : 14px;
+                }
+                if root.disk && row.heading : Rectangle { width: 40px; }
+                if root.disk && !row.heading : Actions { entry: row; above: self.absolute-position.y + 175px > root.absolute-position.y + root.height; enabled: root.active && row.path != "";
+                    action(name, entry) => { root.action(name,entry); }
+                }
+            }
+        }
+    }
+}

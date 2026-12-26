@@ -1,0 +1,333 @@
+import { Results, ResultRow } from "results.slint";
+export { ResultRow }
+import { Palette, ComboBox, ScrollView, TextEdit, Button, CheckBox, ProgressIndicator } from "std-widgets.slint";
+
+export struct QuickItem {
+    name: string, detail: string, size: string, selected: bool, fraction: float,
+}
+
+export struct Cache {
+    key: string, name: string, detail: string, size: string,
+    fraction: float, saved: bool, available: bool,
+}
+
+component Label inherits Text {
+    color: #163735;
+    font-size: 14px;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+export component Dashboard inherits Window {
+    title: "Xlimpia";
+    init => { Palette.color-scheme = ColorScheme.light; }
+    icon: @image-url("icon.svg");
+    background: #f9fbfa;
+    preferred-width: 880px;
+    preferred-height: 690px;
+    min-width: 800px;
+    min-height: 654px;
+    default-font-size: 14px;
+    in property <[QuickItem]> candidates;
+    in property <string> estimate: "0 B";
+    in property <int> selected-count;
+    in property <string> scan-status;
+    in property <string> selection;
+    in property <bool> can-undo;
+    in-out property <bool> review;
+    callback toggle-item(int, bool);
+    callback clean-selected();
+    callback undo-clean();
+    in property <[Cache]> caches;
+    in property <string> total: "Measuring…";
+    in property <[ResultRow]> health;
+    in property <[ResultRow]> storage;
+    in property <[ResultRow]> original;
+    in property <[ResultRow]> findings;
+    in property <string> analysis-status;
+    in-out property <int> sort-key: 0;
+    in-out property <int> group-key: 0;
+    in-out property <bool> descending;
+    in-out property <int> overview-sort: 1;
+    in-out property <int> overview-group: 0;
+    in-out property <bool> overview-desc: true;
+    callback analyze(string);
+    callback arrange();
+    in property <string> summary;
+    in property <string> overview;
+    in property <string> location;
+    in property <[ResultRow]> files;
+    in property <int> offset;
+    in property <bool> more;
+    in-out property <ResultRow> pending;
+    property <bool> browsing: location != "";
+    property <bool> confirming: pending.path != "";
+    callback file-action(string, ResultRow);
+    function perform(name:string, entry:ResultRow) {
+        if (name == "ask") { root.pending = entry; root.tweaks = false; }
+        else { root.file-action(name, entry); }
+    }
+    in property <string> message;
+    in property <string> cache-message;
+    changed busy => { if (!busy && page == 1 && health.length == 0) { root.refresh(1); } }
+    in property <bool> busy;
+    callback refresh(int);
+    callback move-cache(string, bool);
+    in-out property <int> page: 4;
+    property <int> chosen: -1;
+    property <bool> tweaks: false;
+    property <bool> compact: false;
+    property <bool> bars: true;
+    in-out property <bool> cloud: false;
+    property <bool> ready: !review && !busy && chosen < 0 && !confirming;
+    VerticalLayout {
+        padding-left: 32px;
+        padding-right: 32px;
+        HorizontalLayout { cross-axis-alignment: center;
+            height: 82px;
+            spacing: 10px;
+            Image { source: @image-url("icon.svg"); width: 40px; height: 40px; image-fit: contain; }
+            Label { text: "Xlimpia"; font-size: 22px; font-weight: 750; horizontal-stretch: 1; }
+            Button { height: 34px; text: "Smart Scan"; checked: root.page == 4; enabled: !root.review && root.chosen < 0 && !root.confirming;
+                clicked => {root.page = 4; root.tweaks = false;} }
+            for tab[i] in ["Caches", "System health", "Disk usage"] : Button { height: 34px;
+                text: tab;
+                checkable: false;
+                checked: root.page == i || (root.page == 3 && i == 2);
+                enabled: !root.review && root.chosen < 0 && !root.confirming;
+                clicked => { root.page = i; root.tweaks = false; if (i == 1 && root.ready) { root.refresh(1); } }
+            }
+        }
+        Rectangle { height: 1px; background: #dce6e2; }
+        if root.page == 4 : VerticalLayout {
+            HorizontalLayout { height: 108px; spacing: 16px; cross-axis-alignment: center;
+                VerticalLayout { alignment: center; spacing: 6px;
+                    Label { text: "Smart Scan"; font-size: 28px; font-weight: 700; }
+                    Label { text: "Choose which developer caches to clean."; color: #48625f; }
+                }
+                if root.can-undo : Button { height: 34px; width: 138px; text: "Undo cleanup"; enabled: root.ready; clicked => { root.undo-clean(); } }
+                Button { height: 34px; width: 116px; text: "Scan again"; enabled: root.ready; clicked => { root.refresh(0); } }
+            }
+            if root.candidates.length > 0 : HorizontalLayout {
+                height: 36px; cross-axis-alignment: center;
+                CheckBox { text: "Select all"; checked: root.selected-count == root.candidates.length; enabled: root.ready;
+                    toggled => {root.toggle-item(-1,root.selected-count != root.candidates.length);} }
+                Rectangle { horizontal-stretch: 1; }
+                Label { text: root.selected-count + " of " + root.candidates.length + " selected"; color: #48625f; horizontal-alignment: right; }
+            }
+            for item[i] in root.candidates : Rectangle {
+                height: root.compact ? 50px : 62px;
+                Rectangle { y: 0px; height: 1px; background: #dce6e2; }
+                HorizontalLayout { height: 100%; cross-axis-alignment: center; spacing: 12px;
+                    CheckBox { width: 26px; checked: item.selected; enabled: root.ready; accessible-label: item.name;
+                        toggled => {root.toggle-item(i,!item.selected);} }
+                    VerticalLayout { alignment: center; spacing: 3px;
+                        Label { text: item.name; font-size: 16px; font-weight: 650; }
+                        Label { text: item.detail; font-size: 13px; color: #48625f; }
+                    }
+                    if root.bars : Rectangle {
+                        width: 164px; height: 6px; border-radius: 3px; background: #dde9e5;
+                        Rectangle { x: 0px; width: parent.width * item.fraction; border-radius: 3px; background: item.selected ? #14806a : #91a7a0; }
+                    }
+                    Label { width: 100px; text: item.size; font-weight: 600; horizontal-alignment: right; }
+                }
+            }
+            if root.candidates.length == 0 : Label {
+                text: root.busy ? "Checking cache folders…" : "No eligible caches found";
+                horizontal-alignment: center; color: #48625f; vertical-stretch: 1;
+            }
+            Rectangle { vertical-stretch: 1; }
+            Rectangle { height: 1px; background: #c9dcd5; }
+            HorizontalLayout { height: 86px; cross-axis-alignment: center; spacing: 14px;
+                VerticalLayout { alignment: center; spacing: 4px;
+                    Label { text: root.estimate + " estimated reclaimable"; font-weight: 700; font-size: 21px; }
+                    Label { text: "Space is reclaimed only after Trash is emptied."; color: #48625f; }
+                }
+                Button { text: "Clean selected…"; width: 164px; height: 40px; primary: true;
+                    enabled: root.ready && root.selected-count > 0;
+                    clicked => {root.tweaks = false; root.review = true;} }
+            }
+        }
+        if root.page != 4 : HorizontalLayout { cross-axis-alignment: center;
+            height: 100px;
+            spacing: 16px;
+            VerticalLayout {
+                alignment: center;
+                spacing: 6px;
+                Label { text: root.page == 0 ? root.total : root.page == 1 ? "System health" : root.page == 3 ? "Disk analysis" : "Disk usage";
+                    font-size: 28px; font-weight: 700; }
+                Label { text: root.page == 0 ? "Cache sizes on this Mac, including quarantined copies" :
+                    root.page == 1 ? "Security settings, disk health and resource use" : root.page == 3 ? "Storage, drive health and cleanup opportunities" : root.browsing ? "Browse files and folders" : "Largest folders on the startup data volume";
+                    color: #48625f; }
+            }
+            if root.page == 2 && !root.browsing : CheckBox { text: "Include cloud folders"; checked <=> root.cloud; enabled: root.ready; }
+            if root.page == 2 : Button { height: 34px; width: 126px; text: "Analyze disk"; enabled: root.ready; clicked => { root.analyze("run"); } }
+            if root.page == 3 : Button { height: 34px; width: 76px; text: "Back"; enabled: root.ready; clicked => { root.page = 2; } }
+            if root.page == 3 : Button { height: 34px; width: 118px; text: "Save report"; enabled: root.ready && root.findings.length > 0; clicked => { root.analyze("save"); } }
+            Button { height: 34px; width: 118px; text: root.page == 3 ? "Run again" : root.page == 2 && !root.browsing ? "Scan disk" : "Refresh"; primary: true; enabled: root.ready;
+                clicked => { if (root.page == 3) {root.analyze("run");} else if (root.page == 2 && root.browsing) { root.file-action("reload",{}); } else {root.refresh(root.page == 2 && root.cloud ? 3 : root.page);} } }
+        }
+        if root.page == 0 : VerticalLayout {
+            spacing: 0px;
+            HorizontalLayout { cross-axis-alignment: center;
+                height: 28px;
+                Label { text: "DEVELOPER CACHE"; color: #52706b; font-size: 12px; font-weight: 700; }
+                Label { text: "SIZE"; horizontal-alignment: right; width: 100px; color: #52706b; font-size: 12px; font-weight: 700; }
+                Rectangle { width: 142px; }
+            }
+            for item[i] in root.caches : Rectangle {
+                height: root.compact ? 54px : 68px;
+                Rectangle { y: 0px; height: 1px; background: #dce6e2; }
+                HorizontalLayout { cross-axis-alignment: center; height: 100%;
+                    spacing: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 3px;
+                        Label { text: item.name + (item.saved ? "   ·   In quarantine" : ""); font-weight: 650; font-size: 16px; }
+                        Label { text: item.detail; color: #48625f; font-size: 13px; }
+                    }
+                    if root.bars : Rectangle {
+                        width: 126px; height: 7px; border-radius: 4px; background: #dde9e5;
+                        Rectangle { x: 0px; width: parent.width * item.fraction; background: #14806a; border-radius: 4px; }
+                    }
+                    Label { width: 84px; text: item.size; horizontal-alignment: right; font-weight: 600; }
+                    Button { height: 34px; width: 126px; text: item.saved ? "Restore…" : "Quarantine…";
+                        enabled: item.available && root.ready;
+                        clicked => { root.chosen = i; root.tweaks = false; } }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Label { height: 42px; text: "Quarantine moves a cache on this disk. It frees no space and never deletes files."; color: #48625f; }
+        }
+        if root.page == 1 : Results { rows: root.health; compact: root.compact; }
+        if root.page == 2 : HorizontalLayout {
+            height: 46px; spacing: 8px; cross-axis-alignment: center;
+            if root.browsing : Button { text: "Overview"; height: 32px; enabled: root.ready; clicked => {root.file-action("overview",{});} }
+            if root.browsing : Button { text: "Up"; height: 32px; enabled: root.ready && root.location != "/" && root.location != "/System/Volumes/Data"; clicked => {root.file-action("up",{});} }
+            Button { text: "Home"; height: 32px; enabled: root.ready; clicked => {root.file-action("home",{});} }
+            if root.browsing : TextInput { text: root.location; read-only: true; single-line: true; font-size: 14px; color: #395953; horizontal-stretch: 1; min-width: 0px; }
+            if !root.browsing : Label { text: "Browse your home folder or select a folder below."; color: #48625f; horizontal-stretch: 1; }
+            if root.browsing && (root.offset > 0 || root.more) : Button { text: "Previous"; height: 32px; enabled: root.ready && root.offset > 0; clicked => { root.file-action("previous",{}); } }
+            if root.browsing && (root.offset > 0 || root.more) : Button { text: "Next"; height: 32px; enabled: root.ready && root.more; clicked => {root.file-action("next",{});} }
+        }
+        if root.page == 2 && (root.browsing || root.storage.length > 0) : HorizontalLayout {
+            height: 44px; spacing: 10px; cross-axis-alignment: center;
+            Label { text: "Sort by"; width: 52px; }
+            if root.browsing : ComboBox { width: 132px; enabled: root.ready; model: ["Name","Size","Type","Modified"]; current-index <=> root.sort-key;
+                selected(_) => {root.file-action("order",{});} }
+            if !root.browsing : ComboBox { width: 132px; enabled: root.ready; model: ["Name","Size"]; current-index <=> root.overview-sort;
+                selected(_) => {root.arrange();} }
+            Button { height: 32px; width: 124px; enabled: root.ready;
+                text: (root.browsing ? root.descending : root.overview-desc) ? "↓  Descending" : "↑  Ascending";
+                clicked => { if (root.browsing) {root.descending = !root.descending; root.file-action("order",{});}
+                    else {root.overview-desc = !root.overview-desc; root.arrange();} } }
+            Rectangle { horizontal-stretch: 1; }
+            Label { text: "Group by"; width: 68px; }
+            if root.browsing : ComboBox { width: 140px; enabled: root.ready; model: ["None","Type","Size range"]; current-index <=> root.group-key;
+                selected(_) => {root.file-action("order",{});} }
+            if !root.browsing : ComboBox { width: 140px; enabled: root.ready; model: ["Location","Size range","None"]; current-index <=> root.overview-group;
+                selected(_) => {root.arrange();} }
+        }
+        if root.page == 3 : ScrollView {
+            vertical-stretch: 1; horizontal-scrollbar-policy: always-off;
+            VerticalLayout {
+                alignment: start; padding-right: 14px;
+                for issue in root.findings : Rectangle {
+                    height: 66px;
+                    Rectangle { height: 1px; y: 0px; background: #dce6e2; }
+                    HorizontalLayout {
+                        height: 100%; spacing: 12px; cross-axis-alignment: center;
+                        VerticalLayout {
+                            alignment: center; spacing: 4px;
+                            Label { text: issue.label; font-size: 15px; font-weight: 650; }
+                            Label { text: issue.secondary; color: #48625f; font-size: 13px; }
+                        }
+                        Label { text: issue.value; width: 116px; horizontal-alignment: right; font-weight: 600; }
+                        if issue.path != "" : Button { text: "Finder"; height: 32px; width: 74px; enabled: root.ready; clicked => {root.perform("reveal",issue);} }
+                        if issue.trashable : Button { text: "Fix…"; height: 32px; width: 80px; enabled: root.ready; clicked => {root.perform("ask",issue);} }
+                    }
+                }
+            }
+        }
+        if root.page == 2 && (root.browsing ? root.files.length : root.storage.length) > 0 : Results {
+            rows: root.browsing ? root.files : root.storage; compact: root.compact; bars: root.bars;
+            disk: true; active: root.ready; action(name, entry) => {root.perform(name,entry);}
+        }
+        if root.page == 2 && (root.browsing ? root.files.length : root.storage.length) == 0 : Label {
+            text: root.busy ? "Waiting for results…" : root.browsing ? "No visible items" : "Choose Scan disk to see folders ranked by size.";
+            horizontal-alignment: center; color: #48625f; vertical-stretch: 1;
+        }
+        Rectangle { height: 1px; background: #dce6e2; }
+        HorizontalLayout { cross-axis-alignment: center;
+            height: 60px; spacing: 12px;
+            if root.busy : ProgressIndicator { indeterminate: true; width: 80px; }
+            Label { text: root.busy ? root.message : root.page == 4 ? root.scan-status : root.page == 3 ? root.analysis-status : root.page == 0 ? root.cache-message : root.page == 1 ? "Current system snapshot" : root.summary; wrap: word-wrap; horizontal-stretch: 1; }
+            if root.page != 3 : Button { height: 34px; text: "View options"; enabled: !root.review && root.chosen < 0 && !root.confirming; clicked => {root.tweaks = !root.tweaks;} }
+        }
+    }
+    if root.tweaks : Rectangle {
+        width: 210px; height: root.page == 1 ? 68px : 116px; x: parent.width - self.width - 32px; y: parent.height - self.height - 60px;
+        background: #ffffff; border-radius: 12px; border-width: 1px; border-color: #cddbd7;
+        VerticalLayout { padding: 14px; spacing: 6px;
+            CheckBox { text: "Compact rows"; checked <=> root.compact; }
+            if root.page != 1 : CheckBox { text: "Show size bars"; checked <=> root.bars; }
+        }
+    }
+    if root.review : Rectangle {
+        background: #14302e88;
+        TouchArea {}
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 570px; height: 342px; border-radius: 16px; background: #ffffff;
+            VerticalLayout { padding: 26px; spacing: 12px;
+                Label { text: "Move selected caches to Trash?"; font-size: 22px; font-weight: 700; }
+                Label { text: root.selection; wrap: word-wrap; color: #395953; vertical-stretch: 1; }
+                Label { text: root.estimate + " selected"; font-weight: 650; font-size: 16px; }
+                Label { text: "Close related tools first. Packages may need to download again. You can undo the last cleanup here or recover items from Trash before it’s emptied."; wrap: word-wrap; }
+                HorizontalLayout { alignment: end; height: 36px; spacing: 12px;
+                    Button { text: "Cancel"; clicked => { root.review = false; } }
+                    Button { text: "Move to Trash"; enabled: !root.busy && root.selected-count > 0;
+                        clicked => { root.clean-selected(); root.review = false; } }
+                }
+            }
+        }
+    }
+    if root.confirming : Rectangle {
+        background: #14302e88;
+        TouchArea {}
+        Rectangle {
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2;
+            width: 560px; height: 260px; border-radius: 16px; background: #ffffff;
+            VerticalLayout {
+                padding: 26px; spacing: 10px;
+                Label { text: root.pending.folder ? "Move folder and contents to Trash?" : "Move file to Trash?"; font-size: 21px; font-weight: 700; }
+                TextEdit { text: root.pending.path; read-only: true; wrap: word-wrap; vertical-stretch: 1; }
+                Label { text: root.page == 3 ? "Close related apps. Downloads may be needed again. Trash still uses disk space." : "Recover it from Trash before emptying it."; wrap: word-wrap; }
+                HorizontalLayout { height: 36px; alignment: end; spacing: 12px;
+                    Button { text: "Cancel"; clicked => { root.pending = {}; } }
+                    Button { text: "Move to Trash"; clicked => { root.file-action("trash",root.pending); root.pending = {}; } }
+                }
+            }
+        }
+    }
+    if root.chosen >= 0 : Rectangle {
+        background: #14302e88;
+        TouchArea {}
+        Rectangle {
+            property <Cache> selected: root.caches[root.chosen];
+            x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; width: 510px; height: 242px; border-radius: 16px; background: #ffffff;
+            VerticalLayout { padding: 26px; spacing: 10px;
+                Label { text: (selected.saved ? "Restore " : "Quarantine ") + selected.name + "?"; font-size: 22px; font-weight: 700; }
+                Label { text: selected.detail + "   ·   " + selected.size; }
+                Label { text: selected.saved ? "Close related tools. Restore stops if the original path is occupied." :
+                    "Close related tools first. This moves the folder into ~/.xlimpia-quarantine. It frees no space. Rebuilding may require downloads.";
+                    wrap: word-wrap; }
+                HorizontalLayout { cross-axis-alignment: center; alignment: end; spacing: 10px;
+                    Button { height: 34px; text: "Cancel"; clicked => {root.chosen = -1;} }
+                    Button { height: 34px; text: selected.saved ? "Restore" : "Quarantine";
+                        clicked => { root.move-cache(selected.key, selected.saved); root.chosen = -1; } }
+                }
+            }
+        }
+    }
+}
